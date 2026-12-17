@@ -1,0 +1,203 @@
+#!/usr/bin/env bash
+# claude-sandbox: run Claude Code in a docker container that only sees the
+# folders you choose. Usage and config keys: see README.md.
+#
+#   claude-sandbox [claude arguments...]
+#   claude-sandbox --shell [bash arguments...]
+set -euo pipefail
+
+# ---- Mount lists ---------------------------------------------------------
+# ~/.claude is mounted read-only, except these entries (created if missing).
+# Extend this list when Claude fails because it cannot write something.
+CLAUDE_RW_DIRS=(projects todos plans file-history session-env shell-snapshots paste-cache)
+CLAUDE_RW_FILES=(history.jsonl .credentials.json)
+
+# Project paths that host tools run or read later: read-only, if they exist.
+PROTECTED_PATHS=(.claude-sandbox .git/hooks .git/config .claude/settings.json .mcp.json)
+
+# ---- Names ---------------------------------------------------------------
+user_lc=$(echo "$USER" | tr '[:upper:]' '[:lower:]')
+BASE_IMAGE="claude-sandbox-$user_lc"
+CONFIG_NAME=.claude-sandbox
+DOCKERFILE_NAME=.claude-sandbox.Dockerfile
+
+die() { echo "claude-sandbox: $*" >&2; exit 1; }
+info() { echo "claude-sandbox: $*" >&2; }
+
+# ---- Arguments -----------------------------------------------------------
+shell_mode=no
+if [[ "${1:-}" == "--shell" ]]; then
+    shell_mode=yes
+    shift
+else
+    for arg in "$@"; do
+        if [[ "$arg" == --append-system-prompt* ]]; then
+            die "--append-system-prompt is set by claude-sandbox itself, it cannot be passed"
+        fi
+    done
+fi
+
+# ---- Project root --------------------------------------------------------
+cwd=$(pwd -P)
+root=$(git rev-parse --show-toplevel 2>/dev/null || echo "$cwd")
+if [[ "$root" == "$(cd "$HOME" && pwd -P)" || "$root" == "/" ]]; then
+    die "refusing to run with project root $root (too broad). cd into a project folder."
+fi
+
+# ---- docker run arguments, and mount descriptions for the system prompt --
+run_args=(--rm --init -e TERM -e COLORTERM)
+if [[ -t 0 && -t 1 ]]; then run_args+=(-it); else run_args+=(-i); fi
+mount_lines=()
+
+add_mount() {  # add_mount SRC DST rw|ro
+    run_args+=(-v "$1:$2:$3")
+    mount_lines+=("$2 ($3)")
+}
+
+# ---- Config file ---------------------------------------------------------
+gpus=""
+shm=16g
+sudo=yes
+docker_socket=no
+runtime=""
+config="$root/$CONFIG_NAME"
+
+parse_mount() {  # parse_mount "SRC:DST[:ro]" LINE_NUMBER
+    local src dst opt
+    IFS=: read -r src dst opt <<< "$1"
+    [[ -n "$src" && -n "$dst" ]] || die "$config line $2: mount must be SRC:DST[:ro]"
+    [[ -z "$opt" || "$opt" == ro ]] || die "$config line $2: mount option must be 'ro' or nothing"
+    [[ "$dst" == /* ]] || die "$config line $2: mount destination must be an absolute path"
+    src="${src/#\~/$HOME}"
+    [[ "$src" == /* ]] || src="$root/$src"
+    [[ -e "$src" ]] || die "$config line $2: mount source does not exist: $src"
+    add_mount "$src" "$dst" "${opt:-rw}"
+}
+
+if [[ -f "$config" ]]; then
+    mode=project
+    add_mount "$root" "$root" rw
+    for p in "${PROTECTED_PATHS[@]}"; do
+        if [[ -e "$root/$p" ]]; then add_mount "$root/$p" "$root/$p" ro; fi
+    done
+
+    n=0
+    while IFS= read -r line || [[ -n "$line" ]]; do
+        n=$((n + 1))
+        line="${line%%#*}"
+        read -r key value extra <<< "$line" || true
+        [[ -z "${key:-}" ]] && continue
+        [[ -n "$value" && -z "$extra" ]] || die "$config line $n: expected 'key value'"
+        case "$key" in
+            mount) parse_mount "$value" "$n" ;;
+            gpus)
+                [[ "$value" == all || "$value" =~ ^[0-9]+(,[0-9]+)*$ ]] \
+                    || die "$config line $n: gpus must be 'all' or a list like 0,1"
+                gpus="$value" ;;
+            shm)
+                [[ "$value" =~ ^[0-9]+[bkmg]?$ ]] || die "$config line $n: shm must be a size like 16g"
+                shm="$value" ;;
+            sudo)
+                [[ "$value" == yes || "$value" == no ]] || die "$config line $n: sudo must be yes or no"
+                sudo="$value" ;;
+            docker-socket)
+                [[ "$value" == yes || "$value" == no ]] || die "$config line $n: docker-socket must be yes or no"
+                docker_socket="$value" ;;
+            runtime) runtime="$value" ;;
+            *) die "$config line $n: unknown key '$key'" ;;
+        esac
+    done < "$config"
+    workdir="$cwd"
+else
+    mode=throwaway
+    workdir=/workspace
+    info "no $CONFIG_NAME in $root: throwaway session in /workspace (deleted on exit)"
+fi
+
+# ---- Claude's own files --------------------------------------------------
+# Create the writable entries on the host first: otherwise docker creates
+# missing mount sources itself, owned by root.
+for d in "${CLAUDE_RW_DIRS[@]}"; do mkdir -p "$HOME/.claude/$d"; done
+for f in "${CLAUDE_RW_FILES[@]}"; do [[ -e "$HOME/.claude/$f" ]] || touch "$HOME/.claude/$f"; done
+
+run_args+=(-v "$HOME/.claude:$HOME/.claude:ro")
+for d in "${CLAUDE_RW_DIRS[@]}" "${CLAUDE_RW_FILES[@]}"; do
+    run_args+=(-v "$HOME/.claude/$d:$HOME/.claude/$d:rw")
+done
+mount_lines+=("$HOME/.claude (ro, except: ${CLAUDE_RW_DIRS[*]} ${CLAUDE_RW_FILES[*]})")
+
+# ~/.claude.json can define MCP servers that host claude runs, so the
+# container gets a fresh copy at each launch instead of the real file.
+claude_json_copy="$HOME/.cache/claude-sandbox/claude.json"
+mkdir -p "$(dirname "$claude_json_copy")"
+if [[ -f "$HOME/.claude.json" ]]; then
+    cp "$HOME/.claude.json" "$claude_json_copy"
+else
+    echo '{}' > "$claude_json_copy"
+fi
+run_args+=(-v "$claude_json_copy:$HOME/.claude.json:rw")
+
+if [[ -f "$HOME/.gitconfig" ]]; then add_mount "$HOME/.gitconfig" "$HOME/.gitconfig" ro; fi
+
+# Caches survive between containers, but are not shared with the host.
+run_args+=(
+    -v "claude-sandbox-$user_lc-cache:$HOME/.cache"
+    -v "claude-sandbox-$user_lc-uv:$HOME/.local/share/uv"
+    -v "claude-sandbox-$user_lc-npm:$HOME/.npm"
+)
+
+# ---- Resources and privileges --------------------------------------------
+run_args+=(--shm-size "$shm")
+case "$gpus" in
+    "") ;;
+    all) run_args+=(--gpus all) ;;
+    *) run_args+=(--gpus "\"device=$gpus\"") ;;
+esac
+if [[ "$sudo" == no ]]; then
+    run_args+=(--cap-drop=ALL --security-opt=no-new-privileges)
+fi
+if [[ "$docker_socket" == yes ]]; then
+    sock=/var/run/docker.sock
+    [[ -S "$sock" ]] || die "docker-socket yes, but $sock does not exist"
+    run_args+=(-v "$sock:$sock" --group-add "$(stat -c %g "$sock")")
+    mount_lines+=("$sock (docker socket)")
+    info "WARNING: docker-socket is on. The agent can start containers that see the whole host: there is no sandbox boundary."
+fi
+if [[ -n "$runtime" ]]; then run_args+=(--runtime "$runtime"); fi
+
+# ---- Image ---------------------------------------------------------------
+docker image inspect "$BASE_IMAGE" >/dev/null 2>&1 || die "image $BASE_IMAGE not found: run install.sh first"
+image="$BASE_IMAGE"
+if [[ -f "$root/$DOCKERFILE_NAME" ]]; then
+    name=$(basename "$root" | tr '[:upper:]' '[:lower:]' | sed 's/[^a-z0-9._-]/-/g')
+    hash=$(printf '%s' "$root" | sha256sum | cut -c1-8)
+    image="$BASE_IMAGE-$name-$hash"
+    info "building $DOCKERFILE_NAME"
+    # Built from stdin with no build context: the project is not sent to docker.
+    docker build -q -t "$image" - < "$root/$DOCKERFILE_NAME" >/dev/null \
+        || die "building $root/$DOCKERFILE_NAME failed"
+fi
+
+# ---- System prompt -------------------------------------------------------
+prompt="You are running inside a docker container started by claude-sandbox. Only these host paths are visible (everything else on the host is not):
+$(printf -- '- %s\n' "${mount_lines[@]}")"
+if [[ "$sudo" == yes ]]; then
+    prompt+=$'\n'"sudo works without a password."
+else
+    prompt+=$'\n'"sudo is disabled."
+fi
+prompt+=$'\n'"Visible GPUs: ${gpus:-none}."
+if [[ "$mode" == project ]]; then
+    prompt+=$'\n'"System changes (apt installs, files outside the mounted paths) are lost when the container exits. To keep them, add RUN lines to $root/$DOCKERFILE_NAME (create it if missing; its first line must be 'FROM $BASE_IMAGE'; it is built without a build context, so COPY does not work; use 'RUN sudo apt-get ...' for system packages). It is rebuilt at the next launch."
+else
+    prompt+=$'\n'"This is a throwaway session: /workspace and all system changes are deleted when the container exits."
+fi
+prompt+=$'\n'"There are no SSH keys or git tokens here: the user pushes from the host."
+
+# ---- Run -----------------------------------------------------------------
+run_args+=(-w "$workdir")
+if [[ "$shell_mode" == yes ]]; then
+    exec docker run "${run_args[@]}" "$image" bash "$@"
+else
+    exec docker run "${run_args[@]}" "$image" claude --append-system-prompt "$prompt" "$@"
+fi
