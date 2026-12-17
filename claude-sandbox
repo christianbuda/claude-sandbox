@@ -2,8 +2,10 @@
 # claude-sandbox: run Claude Code in a docker container that only sees the
 # folders you choose. Usage and config keys: see README.md.
 #
-#   claude-sandbox [claude arguments...]
-#   claude-sandbox --shell [bash arguments...]
+#   claude-sandbox [--scratch] [claude arguments...]
+#   claude-sandbox [--scratch] --shell [bash arguments...]
+#
+# --scratch: empty /workspace, ignores the project and its config, works anywhere.
 set -euo pipefail
 
 # ---- Mount lists ---------------------------------------------------------
@@ -33,11 +35,17 @@ die() { echo "claude-sandbox: $*" >&2; exit 1; }
 info() { echo "claude-sandbox: $*" >&2; }
 
 # ---- Arguments -----------------------------------------------------------
+# Wrapper flags come first, in any order; the rest goes to claude (or bash).
 shell_mode=no
-if [[ "${1:-}" == "--shell" ]]; then
-    shell_mode=yes
-    shift
-else
+scratch=no
+while [[ $# -gt 0 ]]; do
+    case "$1" in
+        --shell) shell_mode=yes; shift ;;
+        --scratch) scratch=yes; shift ;;
+        *) break ;;
+    esac
+done
+if [[ "$shell_mode" == no ]]; then
     for arg in "$@"; do
         if [[ "$arg" == --append-system-prompt* ]]; then
             die "--append-system-prompt is set by claude-sandbox itself, it cannot be passed"
@@ -48,7 +56,8 @@ fi
 # ---- Project root --------------------------------------------------------
 cwd=$(pwd -P)
 root=$(git rev-parse --show-toplevel 2>/dev/null || echo "$cwd")
-if [[ "$root" == "$(cd "$HOME" && pwd -P)" || "$root" == "/" ]]; then
+# A scratch session mounts nothing from here, so any folder is fine.
+if [[ "$scratch" == no ]] && [[ "$root" == "$(cd "$HOME" && pwd -P)" || "$root" == "/" ]]; then
     die "refusing to run with project root $root (too broad). cd into a project folder."
 fi
 
@@ -82,7 +91,7 @@ parse_mount() {  # parse_mount "SRC:DST[:ro]" LINE_NUMBER
     add_mount "$src" "$dst" "${opt:-rw}"
 }
 
-if [[ -f "$config" ]]; then
+if [[ "$scratch" == no && -f "$config" ]]; then
     mode=project
     add_mount "$root" "$root" rw
     for p in "${PROTECTED_PATHS[@]}"; do
@@ -117,9 +126,13 @@ if [[ -f "$config" ]]; then
     done < "$config"
     workdir="$cwd"
 else
-    mode=throwaway
+    mode=scratch
     workdir=/workspace
-    info "no $CONFIG_NAME in $root: throwaway session in /workspace (deleted on exit)"
+    if [[ "$scratch" == yes ]]; then
+        info "scratch session in /workspace (deleted on exit)"
+    else
+        info "no $CONFIG_NAME in $root: scratch session in /workspace (deleted on exit)"
+    fi
 fi
 
 # ---- Claude's own files --------------------------------------------------
@@ -141,7 +154,7 @@ mkdir -p "$(dirname "$claude_json_copy")"
 tmp_json=$(mktemp "$claude_json_copy.XXXXXX")
 { cat "$HOME/.claude.json" 2>/dev/null || echo '{}'; } > "$tmp_json"
 # A .claude-sandbox file is already the user's decision to trust the project,
-# so skip Claude's trust prompts. Throwaway sessions still get them.
+# so skip Claude's trust prompts. Scratch sessions still get them.
 if [[ "$mode" == project ]]; then
     jq --arg p "$root" '.projects[$p].hasTrustDialogAccepted = true
         | .projects[$p].hasClaudeMdExternalIncludesApproved = true' "$tmp_json" > "$tmp_json.jq"
@@ -190,7 +203,7 @@ if [[ -n "$runtime" ]]; then run_args+=(--runtime "$runtime"); fi
 # ---- Image ---------------------------------------------------------------
 docker image inspect "$BASE_IMAGE" >/dev/null 2>&1 || die "image $BASE_IMAGE not found: run install.sh first"
 image="$BASE_IMAGE"
-if [[ -f "$root/$DOCKERFILE_NAME" ]]; then
+if [[ "$scratch" == no && -f "$root/$DOCKERFILE_NAME" ]]; then
     name=$(basename "$root" | tr '[:upper:]' '[:lower:]' | sed 's/[^a-z0-9._-]/-/g')
     hash=$(printf '%s' "$root" | sha256sum | cut -c1-8)
     image="$BASE_IMAGE-$name-$hash"
@@ -212,7 +225,7 @@ prompt+=$'\n'"Visible GPUs: ${gpus:-none}."
 if [[ "$mode" == project ]]; then
     prompt+=$'\n'"System changes (apt installs, files outside the mounted paths) are lost when the container exits. To keep them, add RUN lines to $root/$DOCKERFILE_NAME (create it if missing; its first line must be 'FROM $BASE_IMAGE'; it is built without a build context, so COPY does not work; use 'RUN sudo apt-get ...' for system packages). It is rebuilt at the next launch."
 else
-    prompt+=$'\n'"This is a throwaway session: /workspace and all system changes are deleted when the container exits."
+    prompt+=$'\n'"This is a scratch session: /workspace and all system changes are deleted when the container exits."
 fi
 prompt+=$'\n'"There are no SSH keys or git tokens here: the user pushes from the host."
 

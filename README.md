@@ -54,10 +54,14 @@ alias claude=claude-sandbox          # the host claude is still `command claude`
 claude-sandbox                       # same arguments as claude, e.g. --resume, -p "..."
 claude-sandbox --shell               # bash in the same container setup
 claude-sandbox --shell -c 'nvidia-smi'
+claude-sandbox --scratch             # scratch session from any folder, even a project or ~
 ```
 
+Wrapper flags (`--scratch`, `--shell`) go first, in any order; everything
+after them is passed to claude (or bash).
+
 The project is the git root of the current folder (or the folder itself
-outside a repo). The wrapper refuses to run if that is `$HOME` or `/`.
+outside a repo). The wrapper refuses to run if that is `$HOME` or `/`, except with `--scratch`.
 
 There are two modes:
 
@@ -66,9 +70,11 @@ There are two modes:
   your current folder. The same path means chats are stored per project, and
   the host claude can resume them. The project is marked as trusted, so
   Claude does not ask.
-- **Without it**: a throwaway session. The project is *not* mounted. Claude
-  works in an empty `/workspace`, which is deleted on exit. Forgetting the
-  config therefore never exposes a project.
+- **Without it**, or with `--scratch`: a scratch session. The project is
+  *not* mounted. Claude works in an empty `/workspace`, which is deleted on
+  exit. Forgetting the config therefore never exposes a project. `--scratch`
+  also ignores the config and `.claude-sandbox.Dockerfile`: you get the
+  defaults and the base image.
 
 Claude also receives a short generated system prompt that lists what is
 mounted, whether sudo works, which GPUs are visible and how to keep

@@ -63,7 +63,7 @@ check "write works: ~/.claude/projects" sb "$proj" \
 check "project is marked as trusted" sb "$proj" \
     "jq -e --arg p $proj '.projects[\$p].hasTrustDialogAccepted == true' ~/.claude.json"
 
-echo "== 3. throwaway mode (no config file)"
+echo "== 3. scratch mode (no config file)"
 check "/workspace is not marked as trusted" sb "$bare" \
     "jq -e '.projects[\"/workspace\"].hasTrustDialogAccepted != true' ~/.claude.json"
 check "cwd is /workspace" sb "$bare" '[ "$(pwd)" = /workspace ]'
@@ -118,6 +118,16 @@ echo "docker-socket yes" > "$proj/.claude-sandbox"
 check "docker ps works" sb "$proj" 'docker ps'
 check "warning is printed" bash -c "cd $proj && $SB --shell -c true 2>&1 < /dev/null | grep -q WARNING"
 : > "$proj/.claude-sandbox"
+
+echo "== 11. --scratch flag"
+# A Dockerfile that cannot build: the checks below fail if --scratch builds it.
+echo "FROM no-such-image" > "$proj/.claude-sandbox.Dockerfile"
+check "ignores the project, its config and its Dockerfile" bash -c \
+    "cd $proj && $SB --scratch --shell -c '[ \"\$(pwd)\" = /workspace ] && [ ! -e $proj ]' < /dev/null"
+check "flags work in either order" bash -c \
+    "cd $proj && $SB --shell --scratch -c '[ \"\$(pwd)\" = /workspace ]' < /dev/null"
+check "runs in \$HOME" bash -c "cd $HOME && $SB --scratch --shell -c true < /dev/null"
+rm "$proj/.claude-sandbox.Dockerfile"
 
 echo
 echo "$passed passed, $failed failed"
