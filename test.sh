@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # Automated checks for claude-sandbox. Needs the base image (run install.sh).
 # Works in a temporary folder; touches nothing else on the host.
+# Single-quoted $(...) and ~ are meant to expand inside the container, not here.
+# shellcheck disable=SC2016,SC2088
 set -uo pipefail
 
 repo_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
