@@ -34,7 +34,7 @@ Inspired by [claude-pod](https://github.com/trekhleb/claude-pod),
 ## Quick start
 
 ```bash
-git clone <this repo> && cd claude-sandbox
+git clone https://github.com/christianbuda/claude-sandbox.git && cd claude-sandbox
 ./install.sh                         # builds the image (5-10 min), links claude-sandbox into ~/.local/bin
 
 cd ~/my-project
