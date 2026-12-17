@@ -1,0 +1,31 @@
+# Example config for claude-sandbox. Copy it to your project root:
+#     cp example.claude-sandbox ~/my-project/.claude-sandbox
+# The file's presence alone mounts the project (read-write, same path).
+# Every key below is optional; uncomment the ones you need.
+# Format: one "key value" per line, '#' starts a comment.
+
+# Extra folders: SRC:DST, or SRC:DST:ro for read-only. Repeatable.
+# A relative SRC is relative to the project root; ~ is your home.
+# The source must exist, or the launch stops with an error.
+#mount  /data/eeg:/data/eeg:ro
+#mount  ~/datasets/meg:/data/meg:ro
+#mount  ../shared-results:/results
+
+# GPUs visible in the container: all, or a list like 0,1. Default: none.
+#gpus   0,1
+
+# Size of /dev/shm. Default 16g (PyTorch DataLoader workers need more than
+# docker's 64 MB).
+#shm    32g
+
+# sudo inside the container. Default yes. With "no", all extra privileges
+# are dropped: no apt installs, only what the image already has.
+#sudo   no
+
+# Give the agent the host's docker socket. Default no.
+# WARNING: this removes the sandbox boundary: a container started through the
+# socket can mount the whole host.
+#docker-socket yes
+
+# Container runtime, e.g. sysbox-runc if installed. Default: docker's default.
+#runtime sysbox-runc

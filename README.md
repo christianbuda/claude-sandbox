@@ -52,7 +52,9 @@ keep environment changes.
 
 ## Config file: `.claude-sandbox`
 
-One `key value` per line, `#` starts a comment. The file is parsed, never run.
+See [`example.claude-sandbox`](example.claude-sandbox) for a commented copy
+with every key. One `key value` per line, `#` starts a comment. The file is
+parsed, never run.
 An unknown key is an error. An empty file is valid: it just means "mount this
 project".
 
