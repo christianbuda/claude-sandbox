@@ -1,5 +1,5 @@
 # Example config for claude-sandbox. Copy it to your project root:
-#     cp example.claude-sandbox ~/my-project/.claude-sandbox
+#     cp .claude-sandbox.example ~/my-project/.claude-sandbox
 # The file's presence alone mounts the project (read-write, same path).
 # Every key below is optional; uncomment the ones you need.
 # Format: one "key value" per line, '#' starts a comment.
