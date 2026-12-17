@@ -11,16 +11,18 @@ Inspired by [claude-pod](https://github.com/trekhleb/claude-pod),
 
 ## Install
 
-Requires Linux, docker (your user in the `docker` group) and, for GPUs, the
-NVIDIA container toolkit.
+Requires Linux, docker (your user in the `docker` group), Claude Code
+installed on the host with the native installer (`~/.local/bin/claude`) and,
+for GPUs, the NVIDIA container toolkit.
 
 ```bash
 ./install.sh
 ```
 
 This builds the image `claude-sandbox-$USER` from scratch (5–10 min) and links
-`claude-sandbox` into `~/.local/bin`. Run it again to update Claude Code or the
-system packages. Note: it ends with `docker image prune -f`, which removes
+`claude-sandbox` into `~/.local/bin`. Run it again to update the system
+packages. Claude Code is not in the image: the container runs the host's
+binary (mounted read-only), so it is always the same version as on the host. Note: it ends with `docker image prune -f`, which removes
 *all* dangling images on the docker host, not only the old sandbox image.
 
 Optionally add `alias claude=claude-sandbox` to `~/.bashrc`; the host claude
@@ -90,13 +92,14 @@ not what the container can reach.
 | `.claude-sandbox.Dockerfile`, everything else in the project | read-write |
 | `~/.claude` | read-only, except `projects todos plans file-history session-env shell-snapshots paste-cache history.jsonl .credentials.json` |
 | `~/.claude.json` | a copy, refreshed at each launch; changes made inside are discarded |
-| `~/.gitconfig` | read-only |
+| `~/.gitconfig`, `~/.config/ccstatusline` | read-only (if they exist) |
+| Host Claude Code binary | read-only, at `/usr/local/bin/claude` |
 | `~/.cache`, `~/.local/share/uv`, `~/.npm` | docker volumes `claude-sandbox-$USER-{cache,uv,npm}`, kept between sessions, not shared with the host |
 | `mount` entries | as configured |
 | SSH keys, gh token, the rest of the host | not visible |
 
-The lists of read-only project paths and writable `~/.claude` entries are
-arrays at the top of `claude-sandbox`. If Claude fails because it cannot write
+The lists of read-only project paths, read-only home paths and writable
+`~/.claude` entries are arrays at the top of `claude-sandbox`. If Claude fails because it cannot write
 something in `~/.claude`, add it to `CLAUDE_RW_DIRS` or `CLAUDE_RW_FILES`.
 
 ## Security

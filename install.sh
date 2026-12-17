@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Build the base image from scratch and put claude-sandbox on the PATH.
-# Run it again to update Claude Code or the system packages (takes ~5-10 min).
+# Run it again to update the system packages (takes ~5-10 min).
 set -euo pipefail
 
 repo_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

@@ -35,9 +35,10 @@ check "uid matches host" sb "$proj" "[ \$(id -u) = $(id -u) ]"
 check "parent folder shows only the project" sb "$proj" "[ \"\$(ls -A $tmp)\" = proj ]"
 check "home shows only mounted paths" sb "$proj" '
     for f in $(ls -A ~); do
-        case $f in .claude|.claude.json|.gitconfig|.cache|.local|.npm|.bashrc|.bash_logout|.profile) ;;
+        case $f in .claude|.claude.json|.gitconfig|.config|.cache|.local|.npm|.bashrc|.bash_logout|.profile) ;;
         *) echo "unexpected: $f"; exit 1 ;; esac
     done'
+check "claude is the host version" sb "$proj" "[ \"\$(claude --version)\" = \"$("$HOME/.local/bin/claude" --version)\" ]"
 
 echo "== 2. read-only and writable paths"
 # Every ~/.claude entry outside the allowlist must be read-only.

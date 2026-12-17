@@ -15,6 +15,14 @@ CLAUDE_RW_FILES=(history.jsonl .credentials.json)
 # Project paths that host tools run or read later: read-only, if they exist.
 PROTECTED_PATHS=(.claude-sandbox .git/hooks .git/config .claude/settings.json .mcp.json)
 
+# Other home paths mounted read-only, if they exist. A folder listed here
+# should have its parent created in the Dockerfile, or docker makes it root-owned.
+HOME_RO_PATHS=(.gitconfig .config/ccstatusline)
+
+# The host's Claude Code (native installer). The container runs this binary,
+# so it is updated together with the host.
+HOST_CLAUDE="$HOME/.local/bin/claude"
+
 # ---- Names ---------------------------------------------------------------
 user_lc=$(echo "$USER" | tr '[:upper:]' '[:lower:]')
 BASE_IMAGE="claude-sandbox-$user_lc"
@@ -137,7 +145,15 @@ else
 fi
 run_args+=(-v "$claude_json_copy:$HOME/.claude.json:rw")
 
-if [[ -f "$HOME/.gitconfig" ]]; then add_mount "$HOME/.gitconfig" "$HOME/.gitconfig" ro; fi
+for p in "${HOME_RO_PATHS[@]}"; do
+    if [[ -e "$HOME/$p" ]]; then add_mount "$HOME/$p" "$HOME/$p" ro; fi
+done
+
+# Mount the binary the symlink points to (e.g. ~/.local/share/claude/versions/X).
+# If the host updates meanwhile, the running container keeps the old file.
+claude_bin=$(readlink -f "$HOST_CLAUDE" || true)
+[[ -x "$claude_bin" ]] || die "no Claude Code found at $HOST_CLAUDE: install it on the host with the native installer"
+run_args+=(-v "$claude_bin:/usr/local/bin/claude:ro")
 
 # Caches survive between containers, but are not shared with the host.
 run_args+=(

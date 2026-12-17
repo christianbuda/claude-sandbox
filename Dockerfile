@@ -30,13 +30,12 @@ RUN if getent passwd "$UID" >/dev/null; then userdel -r "$(getent passwd "$UID" 
     && mkdir /workspace && chown "$UID:$GID" /workspace
 
 USER $USERNAME
-# Named volumes are mounted on these. If the folders did not exist in the
-# image, docker would create them owned by root.
-RUN mkdir -p "$HOME_DIR/.cache" "$HOME_DIR/.local/share/uv" "$HOME_DIR/.npm"
+# Volumes and mounts go on or inside these. If the folders did not exist in
+# the image, docker would create them owned by root.
+RUN mkdir -p "$HOME_DIR/.cache" "$HOME_DIR/.local/share/uv" "$HOME_DIR/.npm" "$HOME_DIR/.config"
 
-# Last layer, so that updating Claude does not rebuild everything above.
-RUN curl -fsSL https://claude.ai/install.sh | bash
-ENV PATH="$HOME_DIR/.local/bin:$PATH" \
-    DISABLE_AUTOUPDATER=1
+# Claude Code is not installed here: the wrapper mounts the host's binary,
+# read-only, so it must not try to update itself.
+ENV DISABLE_AUTOUPDATER=1
 
 WORKDIR /workspace
