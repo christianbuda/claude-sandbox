@@ -3,6 +3,8 @@
 Run [Claude Code](https://docs.claude.com/en/docs/claude-code) inside a docker
 container that can only reach the folders you choose.
 
+> Unofficial community project, not affiliated with or endorsed by Anthropic.
+
 - **A clear boundary.** The agent sees your project and the folders you list
   in a config file, nothing else. An `rm -rf` or an edit in the wrong place
   cannot reach the rest of the machine.
