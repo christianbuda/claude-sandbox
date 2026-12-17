@@ -58,7 +58,12 @@ check "write works: .claude-sandbox.Dockerfile" sb "$proj" \
 check "write works: ~/.claude/projects" sb "$proj" \
     "f=~/.claude/projects/.sandbox-test-\$\$ && touch \$f && rm \$f"
 
+check "project is marked as trusted" sb "$proj" \
+    "jq -e --arg p $proj '.projects[\$p].hasTrustDialogAccepted == true' ~/.claude.json"
+
 echo "== 3. throwaway mode (no config file)"
+check "/workspace is not marked as trusted" sb "$bare" \
+    "jq -e '.projects[\"/workspace\"].hasTrustDialogAccepted != true' ~/.claude.json"
 check "cwd is /workspace" sb "$bare" '[ "$(pwd)" = /workspace ]'
 check "project is not visible" sb "$bare" "[ ! -e $bare ]"
 sb "$bare" 'touch /workspace/leftover' >/dev/null 2>&1

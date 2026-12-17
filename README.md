@@ -11,7 +11,7 @@ Inspired by [claude-pod](https://github.com/trekhleb/claude-pod),
 
 ## Install
 
-Requires Linux, docker (your user in the `docker` group), Claude Code
+Requires Linux, `jq`, docker (your user in the `docker` group), Claude Code
 installed on the host with the native installer (`~/.local/bin/claude`) and,
 for GPUs, the NVIDIA container toolkit.
 
@@ -91,7 +91,7 @@ not what the container can reach.
 | `.claude-sandbox`, `.git/hooks`, `.git/config`, `.claude/settings.json`, `.mcp.json` | read-only (if they exist) |
 | `.claude-sandbox.Dockerfile`, everything else in the project | read-write |
 | `~/.claude` | read-only, except `projects todos plans file-history session-env shell-snapshots paste-cache history.jsonl .credentials.json` |
-| `~/.claude.json` | a copy, refreshed at each launch; changes made inside are discarded |
+| `~/.claude.json` | a copy, refreshed at each launch; changes made inside are discarded. With `.claude-sandbox`, the copy marks the project as trusted, so Claude does not ask |
 | `~/.gitconfig`, `~/.config/ccstatusline` | read-only (if they exist) |
 | Host Claude Code binary | read-only, at `/usr/local/bin/claude` |
 | `~/.cache`, `~/.local/share/uv`, `~/.npm` | docker volumes `claude-sandbox-$USER-{cache,uv,npm}`, kept between sessions, not shared with the host |

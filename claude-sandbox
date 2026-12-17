@@ -138,11 +138,17 @@ mount_lines+=("$HOME/.claude (ro, except: ${CLAUDE_RW_DIRS[*]} ${CLAUDE_RW_FILES
 # container gets a fresh copy at each launch instead of the real file.
 claude_json_copy="$HOME/.cache/claude-sandbox/claude.json"
 mkdir -p "$(dirname "$claude_json_copy")"
-if [[ -f "$HOME/.claude.json" ]]; then
-    cp "$HOME/.claude.json" "$claude_json_copy"
-else
-    echo '{}' > "$claude_json_copy"
+tmp_json=$(mktemp "$claude_json_copy.XXXXXX")
+{ cat "$HOME/.claude.json" 2>/dev/null || echo '{}'; } > "$tmp_json"
+# A .claude-sandbox file is already the user's decision to trust the project,
+# so skip Claude's trust prompts. Throwaway sessions still get them.
+if [[ "$mode" == project ]]; then
+    jq --arg p "$root" '.projects[$p].hasTrustDialogAccepted = true
+        | .projects[$p].hasClaudeMdExternalIncludesApproved = true' "$tmp_json" > "$tmp_json.jq"
+    mv "$tmp_json.jq" "$tmp_json"
 fi
+# mv puts a new file in place, so sessions already running keep their own copy.
+mv "$tmp_json" "$claude_json_copy"
 run_args+=(-v "$claude_json_copy:$HOME/.claude.json:rw")
 
 for p in "${HOME_RO_PATHS[@]}"; do
